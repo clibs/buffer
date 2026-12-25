@@ -37,10 +37,15 @@ buffer_new() {
 
 buffer_t *
 buffer_new_with_size(size_t n) {
+  if (n == (size_t)-1) return NULL;
   buffer_t *self = malloc(sizeof(buffer_t));
   if (!self) return NULL;
   self->len = n;
   self->data = self->alloc = calloc(n + 1, 1);
+  if (!self->alloc) {
+    free(self);
+    return NULL;
+  }
   return self;
 }
 
@@ -50,6 +55,7 @@ buffer_new_with_size(size_t n) {
 
 buffer_t *
 buffer_new_with_string(char *str) {
+  if (!str) return NULL;
   return buffer_new_with_string_length(str, strlen(str));
 }
 
@@ -72,6 +78,7 @@ buffer_new_with_string_length(char *str, size_t len) {
 
 buffer_t *
 buffer_new_with_copy(char *str) {
+  if (!str) return NULL;
   size_t len = strlen(str);
   buffer_t *self = buffer_new_with_size(len);
   if (!self) return NULL;
@@ -132,6 +139,10 @@ buffer_length(buffer_t *self) {
 
 int
 buffer_resize(buffer_t *self, size_t n) {
+  if (self->data != self->alloc) {
+    memmove(self->alloc, self->data, strlen(self->data) + 1);
+    self->data = self->alloc;
+  }
   n = nearest_multiple_of(1024, n);
   self->len = n;
   self->alloc = self->data = realloc(self->alloc, n + 1);
@@ -195,9 +206,10 @@ int
 buffer_append_n(buffer_t *self, const char *str, size_t len) {
   size_t prev = strlen(self->data);
   size_t needed = len + prev;
+  size_t avail = self->len - (size_t)(self->data - self->alloc);
 
   // enough space
-  if (self->len > needed) {
+  if (avail > needed) {
     strncat(self->data, str, len);
     return 0;
   }
@@ -219,9 +231,10 @@ buffer_prepend(buffer_t *self, char *str) {
   size_t len = strlen(str);
   size_t prev = strlen(self->data);
   size_t needed = len + prev;
+  size_t avail = self->len - (size_t)(self->data - self->alloc);
 
   // enough space
-  if (self->len > needed) goto move;
+  if (avail > needed) goto move;
 
   // resize
   int ret = buffer_resize(self, needed);
@@ -243,18 +256,26 @@ buffer_prepend(buffer_t *self, char *str) {
 buffer_t *
 buffer_slice(buffer_t *buf, size_t from, ssize_t to) {
   size_t len = strlen(buf->data);
-
-  // bad range
-  if (to < from) return NULL;
+  size_t end;
 
   // relative to end
-  if (to < 0) to = len - ~to;
+  if (to < 0) {
+    size_t offset = (size_t)(~to);
+    if (offset > len) return NULL;
+    end = len - offset;
+  } else {
+    end = (size_t)to;
+  }
 
   // cap end
-  if (to > len) to = len;
+  if (end > len) end = len;
 
-  size_t n = to - from;
+  // bad range
+  if (end < from) return NULL;
+
+  size_t n = end - from;
   buffer_t *self = buffer_new_with_size(n);
+  if (!self) return NULL;
   memcpy(self->data, buf->data + from, n);
   return self;
 }
@@ -286,7 +307,7 @@ buffer_indexof(buffer_t *self, char *str) {
 void
 buffer_trim_left(buffer_t *self) {
   int c;
-  while ((c = *self->data) && isspace(c)) {
+  while ((c = (unsigned char)*self->data) && isspace(c)) {
     ++self->data;
   }
 }
@@ -297,10 +318,9 @@ buffer_trim_left(buffer_t *self) {
 
 void
 buffer_trim_right(buffer_t *self) {
-  int c;
-  size_t i = buffer_length(self) - 1;
-  while ((c = self->data[i]) && isspace(c)) {
-    self->data[i--] = 0;
+  size_t i = buffer_length(self);
+  while (i > 0 && isspace((unsigned char)self->data[i - 1])) {
+    self->data[--i] = 0;
   }
 }
 
@@ -320,7 +340,8 @@ buffer_trim(buffer_t *self) {
 
 void
 buffer_fill(buffer_t *self, int c) {
-  memset(self->data, c, self->len);
+  size_t avail = self->len - (size_t)(self->data - self->alloc);
+  memset(self->data, c, avail);
 }
 
 /*

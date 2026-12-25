@@ -101,7 +101,13 @@ test_buffer_slice__range_error() {
   buffer_t *buf = buffer_new_with_copy("Tobi Ferret");
   buffer_t *a = buffer_slice(buf, 10, 2);
   assert(NULL == a);
+  assert(NULL == buffer_slice(buf, 100, 200));
+  assert(NULL == buffer_slice(buf, 0, -100));
   buffer_free(buf);
+
+  buffer_t *empty = buffer_new_with_size(4);
+  assert(NULL == buffer_slice(empty, 1, -1));
+  buffer_free(empty);
 }
 
 void
@@ -211,6 +217,26 @@ test_buffer_trim() {
   buffer_trim_right(buf);
   equal("  Hello", buffer_string(buf));
   buffer_free(buf);
+
+  buf = buffer_new_with_copy("");
+  buffer_trim_right(buf);
+  equal("", buffer_string(buf));
+  buffer_free(buf);
+
+  buf = buffer_new_with_copy("   ");
+  buffer_trim_right(buf);
+  equal("", buffer_string(buf));
+  buffer_free(buf);
+
+  buf = buffer_new_with_copy("   hi");
+  buffer_trim_left(buf);
+  buffer_fill(buf, 'x');
+  assert(2 == buffer_length(buf));
+  equal("xx", buffer_string(buf));
+  buffer_free(buf);
+
+  assert(NULL == buffer_new_with_string(NULL));
+  assert(NULL == buffer_new_with_copy(NULL));
 }
 
 void
